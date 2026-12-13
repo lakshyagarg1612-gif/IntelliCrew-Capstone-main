@@ -1,0 +1,8 @@
+.git
+.env
+__pycache__
+venv
+data
+chroma_db
+uploads
+videos

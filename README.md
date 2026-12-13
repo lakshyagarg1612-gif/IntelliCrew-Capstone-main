@@ -1,3 +1,12 @@
+---
+title: IntelliCrew
+emoji: 🤖
+colorFrom: blue
+colorTo: purple
+sdk: docker
+app_port: 7860
+---
+
 # IntelliCrew – Agentic Workforce Intelligence Platform 🤖👥
 
 An **agentic, production-grade workforce portal** that unifies hiring, workforce visibility, and reporting in one place. Built with **FastAPI, LangGraph, and Gemini 3.1 Flash Lite**, IntelliCrew routes each request to a specialized AI agent through role-based HR and Manager dashboards, with every agent run logged for full auditability.

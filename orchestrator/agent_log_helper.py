@@ -29,7 +29,6 @@ CREATE INDEX IF NOT EXISTS idx_agent_logs_agent   ON agent_logs(agent_name);
 CREATE INDEX IF NOT EXISTS idx_agent_logs_created ON agent_logs(created_at);
 """
 
-
 def get_conn():
     # open a connection, rows accessible by column name
     conn = sqlite3.connect(DATABASE_FILE)

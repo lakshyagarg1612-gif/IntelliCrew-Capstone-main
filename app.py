@@ -119,7 +119,7 @@ def login(payload: LoginRequest, response: Response):
         "name": record["name"],
         "expires": datetime.now(timezone.utc) + timedelta(hours=HOURS),
     }
-    response.set_cookie(COOKIE, sid, max_age=HOURS * 3600, httponly=True, samesite="lax", path="/")
+    response.set_cookie(COOKIE, sid, max_age=HOURS * 3600, httponly=True, samesite="lax",secure=os.getenv("COOKIE_SECURE", "0") == "1", path="/")
     return {"message": "Login successful.", "role": role, "redirect_url": "/home"}
 
 
@@ -312,13 +312,16 @@ def manager_dashboard(request: Request, sid: str | None = Cookie(None, alias=COO
     
 import fetch_sqlite_data.requirement_data as requirement_data
 
-@app.get("/api/projects")
-def api_projects():
+#@app.get("/api/projects")
+#def api_projects():
     # returns: {"projects": [{project_id, project_name, client, skills:[...]}, ...]}
-    return {"projects": requirement_data.get_projects()}
+ #   return {"projects": requirement_data.get_projects()}
 
 #from skillgap_agent.matching_agent import run_matching_agent
-
+@app.get("/api/projects")
+def api_projects(sid: str | None = Cookie(None, alias=COOKIE)):
+    require_session(sid)
+    return {"projects": requirement_data.get_projects()}
 class ProjectMatchRequest(BaseModel):
     project_id: int = Field(gt=0)
 

@@ -10,14 +10,14 @@ venv/
 env/
 .venv/
 ENV/
-
+bin/
 # =====================================
 # Environment Variables
 # =====================================
 .env
 .env.*
 !.env.example
-
+lib/
 # =====================================
 # IDE
 # =====================================
@@ -112,3 +112,11 @@ service_account.json
 # OS Generated
 # =====================================
 desktop.ini
+
+
+data/
+uploads/
+videos/
+chroma_db/
+show_passwords.py
+.env

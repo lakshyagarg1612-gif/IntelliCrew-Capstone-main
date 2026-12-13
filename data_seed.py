@@ -15,6 +15,16 @@ from typing import Final
 
 from security import hash_password
 
+import hmac, hashlib, os
+from dotenv import load_dotenv
+
+load_dotenv()
+def seed_password(user_id: str) -> str:
+    secret = os.environ.get("SEED_SECRET")
+    if not secret:
+        raise RuntimeError("Set SEED_SECRET before running data_seed.py")
+    return hmac.new(secret.encode(), user_id.encode(), hashlib.sha256).hexdigest()[:12]
+
 
 DATA_DIR: Final[Path] = Path(__file__).resolve().parent / "data"
 DB_PATH: Final[Path] = DATA_DIR / "employee_records.db"
@@ -254,7 +264,7 @@ def seed_login_accounts(connection: sqlite3.Connection) -> None:
                 manager_id,
                 full_name,
                 f"{manager_id.lower()}@intelli.local",
-                hash_password(f"Intelli@{manager_id}"),
+                hash_password(seed_password(manager_id)),
             ),
         )
 
@@ -267,7 +277,7 @@ def seed_login_accounts(connection: sqlite3.Connection) -> None:
                 hr_id,
                 full_name,
                 f"{hr_id.lower()}@intelli.local",
-                hash_password(f"Intelli@{hr_id}"),
+                hash_password(seed_password(hr_id)),
             ),
         )
 
