@@ -467,7 +467,9 @@
     [hidden] {
       display: none !important;
     }
-
+    .forgot-row { margin: -4px 0 14px; text-align: right; }
+    .forgot-link { color: var(--primary-hover); font-size: 13px; font-weight: 650; text-decoration: none; }
+    .forgot-link:hover { text-decoration: underline; }
     /* ================= RESPONSIVE ================= */
     @media (max-width: 900px) {
       body {
@@ -721,7 +723,7 @@
               >◉</button>
             </div>
           </div>
-
+          <p class="forgot-row"><a class="forgot-link" href="/forgot-password">Forgot your password?</a></p>
           <p
             id="loginMessage"
             class="login-message"

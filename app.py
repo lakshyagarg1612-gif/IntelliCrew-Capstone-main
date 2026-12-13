@@ -22,6 +22,17 @@ from resume_agent.embed_agent import run_embedding_agent
 
 # --- orchestrator replaces the direct resume_agent import ---
 from orchestrator.orchestrator import run as orchestrate
+import logging
+import smtplib
+from email.message import EmailMessage
+from dotenv import load_dotenv
+from fastapi import BackgroundTasks          # add to the existing fastapi import
+from security import verify_password, hash_password
+
+load_dotenv()
+logger = logging.getLogger("intellicrew")
+
+
 
 BASE_DIR = Path(__file__).resolve().parent
 DATABASE_FILE = BASE_DIR / "data" / "employee_records.db"
@@ -37,6 +48,45 @@ templates = Jinja2Templates(directory=str(BASE_DIR / "frontend" / "templates"))
 
 SESSIONS: dict[str, dict] = {}
 
+TABLES = {"manager": ("manager", "manager_id"), "hr": ("hr", "hr_id")}
+RESET_COOLDOWN: dict[str, datetime] = {}
+
+
+def ensure_auth_columns() -> None:
+    """Add must_change_password to existing DBs (safe to run every start)."""
+    if not DATABASE_FILE.exists():
+        return
+    with sqlite3.connect(DATABASE_FILE) as conn:
+        for table, _ in TABLES.values():
+            cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
+            if cols and "must_change_password" not in cols:
+                conn.execute(
+                    f"ALTER TABLE {table} ADD COLUMN "
+                    "must_change_password INTEGER NOT NULL DEFAULT 1"
+                )
+
+
+ensure_auth_columns()
+
+
+def send_mail(to_addr: str, subject: str, body: str) -> None:
+    sender = os.getenv("SENDER_EMAIL")
+    pw = os.getenv("SENDER_PASSWORD")
+    if not sender or not pw:
+        raise RuntimeError("SENDER_EMAIL / SENDER_PASSWORD are not set")
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = sender, to_addr, subject
+    msg.set_content(body)
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=20) as server:
+        server.login(sender, pw)
+        server.send_message(msg)
+
+
+def check_new_password(pw: str) -> None:
+    if len(pw) < 8 or not any(c.isalpha() for c in pw) or not any(c.isdigit() for c in pw):
+        raise HTTPException(400, "New password must be at least 8 characters and include a letter and a number.")
+
+
 
 # ---------- models ----------
 class LoginRequest(BaseModel):
@@ -44,7 +94,16 @@ class LoginRequest(BaseModel):
     user_id: str = Field(min_length=4, max_length=4)
     password: str = Field(min_length=1, max_length=128)
 
+class ChangePasswordRequest(BaseModel):
+    old_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+    confirm_password: str = Field(min_length=1, max_length=128)
 
+
+class ForgotPasswordRequest(BaseModel):
+    login_type: Literal["manager", "hr"]
+    user_id: str = Field(min_length=4, max_length=4)
+    email: str = Field(min_length=3, max_length=120)
 class QueryRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
 
@@ -81,8 +140,100 @@ def home(request: Request, sid: str | None = Cookie(None, alias=COOKIE)):
     return templates.TemplateResponse(
         request=request,
         name="home.html",
-        context={"userType": s["role"].lower(), "userId": s["user_id"], "userName": s["name"]},
+        context={
+            "userType": s["role"].lower(),
+            "userId": s["user_id"],
+            "userName": s["name"],
+            "mustChange": s.get("must_change", False),
+        },
     )
+@app.get("/change-password", response_class=HTMLResponse, include_in_schema=False)
+def change_password_page(request: Request, sid: str | None = Cookie(None, alias=COOKIE)):
+    s = get_session(sid)
+    if not s:
+        return RedirectResponse("/", status_code=303)
+    return templates.TemplateResponse(
+        request=request, name="change_password.html",
+        context={"userId": s["user_id"], "forced": s.get("must_change", False)},
+    )
+
+
+@app.get("/forgot-password", response_class=HTMLResponse, include_in_schema=False)
+def forgot_password_page(request: Request):
+    return templates.TemplateResponse(request=request, name="forgot_password.html", context={})
+
+#Method to change password
+@app.post("/api/change-password")
+def change_password(payload: ChangePasswordRequest, sid: str | None = Cookie(None, alias=COOKIE)):
+    s = require_session(sid)
+    if payload.new_password != payload.confirm_password:
+        raise HTTPException(400, "New password and confirmation do not match.")
+    check_new_password(payload.new_password)
+
+    table, id_col = TABLES[s["role"].lower()]
+    with sqlite3.connect(DATABASE_FILE) as conn:
+        row = conn.execute(
+            f"SELECT password_hash FROM {table} WHERE {id_col} = ?", (s["user_id"],)
+        ).fetchone()
+        if not row or not verify_password(payload.old_password, row[0]):
+            raise HTTPException(400, "Previous password is incorrect.")
+        if verify_password(payload.new_password, row[0]):
+            raise HTTPException(400, "New password must be different from the previous one.")
+        conn.execute(
+            f"UPDATE {table} SET password_hash = ?, must_change_password = 0 WHERE {id_col} = ?",
+            (hash_password(payload.new_password), s["user_id"]),
+        )
+
+    s["must_change"] = False
+    # log out this user's other sessions
+    for key in [k for k, v in SESSIONS.items() if v["user_id"] == s["user_id"] and v is not s]:
+        SESSIONS.pop(key, None)
+    return {"message": "Password changed successfully.", "redirect_url": "/home"}
+
+
+def reset_and_email(table: str, id_col: str, uid: str, to_email: str) -> None:
+    """Email a temporary password first; only change the DB if the email was sent."""
+    temp = secrets.token_urlsafe(9)
+    body = (
+        f"Hello,\n\nA password reset was requested for IntelliCrew account {uid}.\n"
+        f"Your temporary password is: {temp}\n\n"
+        "Log in with it and you will be asked to set a new password.\n"
+        "If you did not request this, please contact your administrator.\n\n"
+        "IntelliCrew Team"
+    )
+    try:
+        send_mail(to_email, "IntelliCrew password reset", body)
+    except Exception:
+        logger.exception("Password reset email failed for %s", uid)
+        return
+    with sqlite3.connect(DATABASE_FILE) as conn:
+        conn.execute(
+            f"UPDATE {table} SET password_hash = ?, must_change_password = 1 WHERE {id_col} = ?",
+            (hash_password(temp), uid),
+        )
+
+
+@app.post("/api/forgot-password")
+def forgot_password(payload: ForgotPasswordRequest, background_tasks: BackgroundTasks):
+    generic = {"message": "If the ID and email match our records, a temporary password has been sent to that email."}
+    uid = payload.user_id.strip().upper()
+    email = payload.email.strip().lower()
+    table, id_col = TABLES[payload.login_type]
+
+    now = datetime.now(timezone.utc)
+    last = RESET_COOLDOWN.get(uid)
+    if last and now - last < timedelta(minutes=5):
+        return generic
+
+    with sqlite3.connect(DATABASE_FILE) as conn:
+        row = conn.execute(f"SELECT email FROM {table} WHERE {id_col} = ?", (uid,)).fetchone()
+    if not row or (row[0] or "").strip().lower() != email:
+        return generic          # same reply either way, so IDs can't be probed
+
+    RESET_COOLDOWN[uid] = now
+    background_tasks.add_task(reset_and_email, table, id_col, uid, email)
+    return generic
+
 
 
 # ---------- auth API ----------
@@ -102,7 +253,7 @@ def login(payload: LoginRequest, response: Response):
         conn.row_factory = sqlite3.Row
         record = conn.execute(
             f"""
-            SELECT {id_column} AS id, full_name AS name, password_hash
+            SELECT {id_column} AS id, full_name AS name, password_hash, must_change_password
             FROM {table}
             WHERE {id_column} = ?
             """,
@@ -118,9 +269,11 @@ def login(payload: LoginRequest, response: Response):
         "role": role,
         "name": record["name"],
         "expires": datetime.now(timezone.utc) + timedelta(hours=HOURS),
+        "must_change": bool(record["must_change_password"]),
     }
     response.set_cookie(COOKIE, sid, max_age=HOURS * 3600, httponly=True, samesite="lax",secure=os.getenv("COOKIE_SECURE", "0") == "1", path="/")
-    return {"message": "Login successful.", "role": role, "redirect_url": "/home"}
+    return {"message": "Login successful.", "role": role,
+        "must_change": bool(record["must_change_password"]), "redirect_url": "/home"}
 
 
 @app.post("/api/logout")
