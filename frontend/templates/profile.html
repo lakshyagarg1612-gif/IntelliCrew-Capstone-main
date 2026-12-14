@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IntelliCrew | My Profile</title>
+  <style>
+    :root {
+      --primary-hover: #786bb7; --text: #343248; --muted: #77738a;
+      --border: #e5e1ef; --soft: #f6f4fd;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; padding: 24px;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      color: var(--text); background: linear-gradient(160deg, #f5f2fd 0%, #f1ecfb 100%);
+    }
+    .topbar {
+      max-width: 720px; margin: 0 auto 20px; display: flex; align-items: center; justify-content: space-between;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; }
+    .brand-mark {
+      display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px;
+      color: #fff; font-size: 14px; background: linear-gradient(135deg, #9589cd, #7d70bb);
+    }
+    .back { color: var(--muted); font-size: 14px; text-decoration: none; font-weight: 650; }
+    .back:hover { color: var(--primary-hover); }
+
+    .card {
+      max-width: 720px; margin: 0 auto; padding: 34px; border-radius: 26px;
+      background: #fff; border: 1px solid var(--border);
+      box-shadow: 0 24px 60px rgba(94, 82, 143, 0.14);
+    }
+    .head { display: flex; align-items: center; gap: 18px; padding-bottom: 24px; border-bottom: 1px solid var(--border); }
+    .avatar {
+      display: grid; place-items: center; flex: none; width: 72px; height: 72px; border-radius: 22px;
+      color: #fff; font-size: 26px; font-weight: 800; background: linear-gradient(135deg, #9589cd, #7d70bb);
+    }
+    .head h1 { margin: 0 0 4px; font-size: 26px; letter-spacing: -0.03em; }
+    .badge {
+      display: inline-block; padding: 4px 12px; border-radius: 999px;
+      background: #eceeff; color: #5559b8; font-size: 12.5px; font-weight: 700;
+    }
+
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 24px; }
+    .item { padding: 16px 18px; border-radius: 16px; background: var(--soft); border: 1px solid var(--border); }
+    .item.wide { grid-column: 1 / -1; }
+    .label { margin: 0 0 6px; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+    .value { margin: 0; font-size: 16px; font-weight: 650; word-break: break-word; }
+
+    .security { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .btn {
+      display: inline-grid; place-items: center; min-height: 44px; padding: 0 22px; border-radius: 13px;
+      color: #fff; font-weight: 750; font-size: 14.5px; text-decoration: none;
+      background: linear-gradient(135deg, #9589cd, #7d70bb); box-shadow: 0 10px 22px rgba(125, 112, 187, 0.22);
+    }
+    .btn:hover { filter: brightness(1.05); }
+
+    @media (max-width: 560px) {
+      .grid { grid-template-columns: 1fr; }
+      .card { padding: 24px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">IC</span><span>IntelliCrew</span></div>
+    <a class="back" href="/home">← Back to portal</a>
+  </header>
+
+  <main class="card">
+    <section class="head">
+      <div class="avatar" aria-hidden="true">{{ initials }}</div>
+      <div>
+        <h1>{{ name }}</h1>
+        <span class="badge">{{ role }}</span>
+      </div>
+    </section>
+
+    <section class="grid" aria-label="Profile details">
+      <div class="item">
+        <p class="label">Full name</p>
+        <p class="value">{{ name }}</p>
+      </div>
+      <div class="item">
+        <p class="label">Company ID</p>
+        <p class="value">{{ companyId }}</p>
+      </div>
+      <div class="item">
+        <p class="label">Designation</p>
+        <p class="value">{{ designation }}</p>
+      </div>
+      <div class="item">
+        <p class="label">Email ID</p>
+        <p class="value">{{ email }}</p>
+      </div>
+      <div class="item wide">
+        <div class="security">
+          <div>
+            <p class="label">Password</p>
+            <p class="value">••••••••••</p>
+          </div>
+          <a class="btn" href="/change-password">Change password</a>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

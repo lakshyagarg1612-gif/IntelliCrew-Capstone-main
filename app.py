@@ -29,7 +29,8 @@ from dotenv import load_dotenv
 from fastapi import BackgroundTasks          # add to the existing fastapi import
 from security import verify_password, hash_password
 
-load_dotenv()
+load_dotenv(Path(__file__).resolve().parent / ".env")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("intellicrew")
 
 
@@ -53,31 +54,44 @@ RESET_COOLDOWN: dict[str, datetime] = {}
 
 
 def ensure_auth_columns() -> None:
-    """Add must_change_password to existing DBs (safe to run every start)."""
+    """Add new columns to existing DBs (safe to run on every start)."""
     if not DATABASE_FILE.exists():
         return
+    wanted = {
+        "manager": [
+            ("must_change_password", "INTEGER NOT NULL DEFAULT 1"),
+            ("designation", "TEXT NOT NULL DEFAULT 'Manager'"),
+        ],
+        "hr": [
+            ("must_change_password", "INTEGER NOT NULL DEFAULT 1"),
+            ("designation", "TEXT NOT NULL DEFAULT 'HR Executive'"),
+        ],
+    }
     with sqlite3.connect(DATABASE_FILE) as conn:
-        for table, _ in TABLES.values():
+        for table, columns in wanted.items():
             cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
-            if cols and "must_change_password" not in cols:
-                conn.execute(
-                    f"ALTER TABLE {table} ADD COLUMN "
-                    "must_change_password INTEGER NOT NULL DEFAULT 1"
-                )
+            if not cols:
+                continue
+            for name, definition in columns:
+                if name not in cols:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
 
 
 ensure_auth_columns()
 
 
 def send_mail(to_addr: str, subject: str, body: str) -> None:
-    sender = os.getenv("SENDER_EMAIL")
-    pw = os.getenv("SENDER_PASSWORD")
+    sender = (os.getenv("SENDER_EMAIL") or "").strip()
+    # Google shows app passwords as "abcd efgh ijkl mnop"; the spaces must go.
+    pw = (os.getenv("SENDER_PASSWORD") or "").replace(" ", "").strip()
     if not sender or not pw:
-        raise RuntimeError("SENDER_EMAIL / SENDER_PASSWORD are not set")
+        raise RuntimeError("SENDER_EMAIL / SENDER_PASSWORD are not set in .env")
+    host = os.getenv("SMTP_HOST", "smtp.gmail.com")
+    port = int(os.getenv("SMTP_PORT", "465"))
     msg = EmailMessage()
     msg["From"], msg["To"], msg["Subject"] = sender, to_addr, subject
     msg.set_content(body)
-    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=20) as server:
+    with smtplib.SMTP_SSL(host, port, timeout=20) as server:
         server.login(sender, pw)
         server.send_message(msg)
 
@@ -144,7 +158,7 @@ def home(request: Request, sid: str | None = Cookie(None, alias=COOKIE)):
             "userType": s["role"].lower(),
             "userId": s["user_id"],
             "userName": s["name"],
-            "mustChange": s.get("must_change", False),
+            "mustChange": bool(s.get("must_change")) and not s.get("popup_dismissed"),
         },
     )
 @app.get("/change-password", response_class=HTMLResponse, include_in_schema=False)
@@ -161,6 +175,43 @@ def change_password_page(request: Request, sid: str | None = Cookie(None, alias=
 @app.get("/forgot-password", response_class=HTMLResponse, include_in_schema=False)
 def forgot_password_page(request: Request):
     return templates.TemplateResponse(request=request, name="forgot_password.html", context={})
+
+@app.post("/api/password-popup/dismiss")
+def dismiss_password_popup(sid: str | None = Cookie(None, alias=COOKIE)):
+    s = require_session(sid)
+    s["popup_dismissed"] = True        # hidden for the rest of this login session
+    return {"ok": True}
+
+
+@app.get("/profile", response_class=HTMLResponse, include_in_schema=False)
+def profile_page(request: Request, sid: str | None = Cookie(None, alias=COOKIE)):
+    s = get_session(sid)
+    if not s:
+        return RedirectResponse("/", status_code=303)
+    table, id_col = TABLES[s["role"].lower()]
+    with sqlite3.connect(DATABASE_FILE) as conn:
+        conn.row_factory = sqlite3.Row
+        row = conn.execute(
+            f"SELECT full_name, email, designation FROM {table} WHERE {id_col} = ?",
+            (s["user_id"],),
+        ).fetchone()
+    if row is None:
+        return RedirectResponse("/", status_code=303)
+    name = row["full_name"] or s["name"]
+    initials = "".join(w[0] for w in name.split()[:2]).upper() or s["user_id"][:2]
+    return templates.TemplateResponse(
+        request=request,
+        name="profile.html",
+        context={
+            "name": name,
+            "email": row["email"] or "Not set",
+            "designation": row["designation"],
+            "companyId": s["user_id"],
+            "role": s["role"].title(),
+            "initials": initials,
+        },
+    )
+
 
 #Method to change password
 @app.post("/api/change-password")
@@ -204,8 +255,10 @@ def reset_and_email(table: str, id_col: str, uid: str, to_email: str) -> None:
     try:
         send_mail(to_email, "IntelliCrew password reset", body)
     except Exception:
-        logger.exception("Password reset email failed for %s", uid)
+        logger.exception("Password reset email FAILED for %s -> %s (password NOT changed)", uid, to_email)
+        RESET_COOLDOWN.pop(uid, None)      # let the user retry right away
         return
+    logger.info("Password reset email sent for %s -> %s", uid, to_email)
     with sqlite3.connect(DATABASE_FILE) as conn:
         conn.execute(
             f"UPDATE {table} SET password_hash = ?, must_change_password = 1 WHERE {id_col} = ?",
@@ -223,11 +276,14 @@ def forgot_password(payload: ForgotPasswordRequest, background_tasks: Background
     now = datetime.now(timezone.utc)
     last = RESET_COOLDOWN.get(uid)
     if last and now - last < timedelta(minutes=5):
+        logger.info("Password reset for %s skipped: 5-minute cooldown", uid)
         return generic
 
     with sqlite3.connect(DATABASE_FILE) as conn:
         row = conn.execute(f"SELECT email FROM {table} WHERE {id_col} = ?", (uid,)).fetchone()
     if not row or (row[0] or "").strip().lower() != email:
+        logger.info("Password reset for %s skipped: ID/email do not match the database "
+                    "(stored email: %s)", uid, (row[0] if row else "no such user"))
         return generic          # same reply either way, so IDs can't be probed
 
     RESET_COOLDOWN[uid] = now

@@ -460,14 +460,6 @@
       white-space: pre-wrap;
       color: var(--text);
     }
-    .pw-overlay { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: rgba(52, 50, 72, 0.45); padding: 20px; }
-    .pw-modal { width: min(100%, 420px); padding: 28px; border-radius: 20px; background: #fff; box-shadow: 0 24px 60px rgba(60, 50, 110, 0.3); }
-    .pw-modal h2 { margin: 0 0 8px; font-size: 20px; }
-    .pw-modal p { margin: 0 0 20px; color: #77738a; font-size: 14px; line-height: 1.6; }
-    .pw-actions { display: flex; gap: 10px; }
-    .pw-actions a, .pw-actions button { flex: 1; min-height: 44px; display: grid; place-items: center; border: 0; border-radius: 12px; font: inherit; font-weight: 700; cursor: pointer; text-decoration: none; }
-    .pw-primary { color: #fff; background: linear-gradient(135deg, #9589cd, #7d70bb); }
-    .pw-secondary { color: #5559b8; background: #eceeff; }
 
     @media (max-width: 1050px) {
       .card { width: 100%; }
@@ -491,6 +483,14 @@
     @media (max-width: 560px) {
       .cap-strip { grid-template-columns: 1fr; }
     }
+    .pw-overlay { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: rgba(52, 50, 72, 0.45); padding: 20px; }
+    .pw-modal { width: min(100%, 420px); padding: 28px; border-radius: 20px; background: #fff; box-shadow: 0 24px 60px rgba(60, 50, 110, 0.3); }
+    .pw-modal h2 { margin: 0 0 8px; font-size: 20px; }
+    .pw-modal p { margin: 0 0 20px; color: #77738a; font-size: 14px; line-height: 1.6; }
+    .pw-actions { display: flex; gap: 10px; }
+    .pw-actions a, .pw-actions button { flex: 1; min-height: 44px; display: grid; place-items: center; border: 0; border-radius: 12px; font: inherit; font-weight: 700; cursor: pointer; text-decoration: none; }
+    .pw-primary { color: #fff; background: linear-gradient(135deg, #9589cd, #7d70bb); }
+    .pw-secondary { color: #5559b8; background: #eceeff; }
   </style>
 </head>
 <body>
@@ -501,16 +501,14 @@
       <span>IntelliCrew</span>
     </div>
 
-    <button id="logoutButton" class="logout" type="button">
-      <span id="logoutButtonText">Logout</span>
-    </button>
+    <div style="display:flex; gap:10px; align-items:center;">
+      <a href="/change-password" class="logout" style="text-decoration:none; color:#5559b8; background:#eceeff;">Change password</a>
+      <button id="logoutButton" class="logout" type="button">
+        <span id="logoutButtonText">Logout</span>
+      </button>
+    </div>
   </header>
-  <div style="display:flex; gap:10px; align-items:center;">
-  <a href="/change-password" class="logout" style="text-decoration:none; color:#5559b8; background:#eceeff;">Change password</a>
-  <button id="logoutButton" class="logout" type="button">
-    <span id="logoutButtonText">Logout</span>
-  </button>
-</div>
+
   <!-- ===== CONSTANT SIDEBAR ===== -->
   <aside class="sidebar">
     <p class="role-label">{{ userType }} Portal</p>
@@ -667,7 +665,9 @@
     <section id="summarizerContent" class="page" hidden>
       {% include "summarizer.html" %}
     </section>
-  
+  </main>
+
+{% if mustChange %}
 <div id="pwOverlay" class="pw-overlay" role="dialog" aria-modal="true" aria-labelledby="pwTitle">
   <div class="pw-modal">
     <h2 id="pwTitle">Please change your password</h2>
@@ -678,12 +678,14 @@
     </div>
   </div>
 </div>
-</main>
 <script>
-  document.getElementById("pwLater").addEventListener("click", () => {
+  document.getElementById("pwLater").addEventListener("click", function () {
     document.getElementById("pwOverlay").remove();
   });
+</script>
+{% endif %}
 
+  <script>
     /* ---------- Sidebar navigation ---------- */
     const navItems = document.querySelectorAll(".nav-item");
 
